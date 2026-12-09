@@ -1,0 +1,35 @@
+# tests/db/run.sh prep:schema — D5: SQLite's automatic re-prepare. Statements
+# kept by connection a run after the schema changed under them (by b, or by
+# a itself), some after several changes (the schema they were compiled
+# against is long gone); `SELECT *` sees the new columns, a dropped table is
+# the step's error.
+-- fixture: blog
+a CREATE TABLE t(x INTEGER, y TEXT)
+a INSERT INTO t VALUES (1, 'one'), (2, 'two')
+a+ SELECT * FROM t ORDER BY x
+a+ SELECT count(*) AS n FROM t WHERE x > ?1
+a+ INSERT INTO t(x, y) VALUES (3, 'three')
+b ALTER TABLE t ADD COLUMN z INTEGER DEFAULT 7
+b CREATE TABLE u(a)
+b DROP TABLE u
+b CREATE INDEX t_x ON t(x)
+a.
+a.
+a.
+a SELECT * FROM t ORDER BY x
+a+ SELECT y FROM t WHERE x = 2
+a ALTER TABLE t RENAME COLUMN y TO why
+a CREATE TABLE v(q)
+a.
+a+ SELECT why FROM t WHERE x = 1
+a+ SELECT * FROM v
+b DROP TABLE v
+b ALTER TABLE t DROP COLUMN z
+a.
+a.
+b+ SELECT * FROM t ORDER BY x DESC
+a DROP INDEX t_x
+a CREATE TABLE w(id INTEGER PRIMARY KEY, n)
+a INSERT INTO w(n) VALUES ('w1')
+b.
+b SELECT name FROM sqlite_schema ORDER BY name

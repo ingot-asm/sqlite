@@ -20,6 +20,8 @@
 #    cstr              _sql_sqlstate(code)
 #    int               _sql_changes(db) / _sql_total_changes(db) / _sql_last_insert_rowid(db)
 #    int               _sql_cli(path, sql, len)     db:sql (exit status)
+#    err               _sql_exec(db, sql, len)      D5: every statement (PDO::exec)
+#    void              _sql_print_stmt(db, stmt, flags)  db:sql's output of one statement
 #
 #  Statements live in the request arena. A query runs entirely at its first
 #  _sql_step (under one read lock); the rows are then handed out one by one.
@@ -311,7 +313,17 @@ FN _sql_prepare
     mov qword ptr [rbx + ST_PARAMS], rax
     LDQ rax, SQT_PS_PNAMES
     mov qword ptr [rbx + ST_PNAMES], rax
+    cmp qword ptr [rbx + ST_NOLOCK], 0  # D5: the schema generation it was
+    jne 81f                         # compiled against (_sql_step re-prepares
+    LDQ rdi, SQT_AP_DB              # when it moved)
+    mov rdi, qword ptr [rdi + DB_PAGER]
+    call _schema_get
+    LDQ rbx, SQT_AP_ST
     LDQ rdi, SQT_AP_DB
+    mov rdi, qword ptr [rdi + DB_PAGER]
+    mov rax, qword ptr [rdi + PG_SCHEMA_GEN]
+    mov qword ptr [rbx + ST_SGEN], rax
+81: LDQ rdi, SQT_AP_DB
     mov rdi, qword ptr [rdi + DB_PAGER]
     call _pager_end_read
     LDQ rax, SQT_AP_ST
@@ -347,18 +359,18 @@ FN _sql_bind_index
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
-    mov r14, qword ptr [rbx + ST_PNAMES]
+    mov r14, qword ptr [rbx + ST_PNAMES]   # (D5: entry i - 1 names parameter i)
     test r14, r14
     jz 8f
     mov r15d, 1
 1:  cmp r15, qword ptr [r14 + L_N]
-    jae 8f
+    ja 8f
     mov rax, qword ptr [r14 + L_DATA]
-    mov rax, qword ptr [rax + r15 * 8]
+    mov rax, qword ptr [rax + r15 * 8 - 8]
     test rax, rax
     jz 2f
-    mov rdi, qword ptr [rax + TK_SRC]
-    cmp qword ptr [rax + TK_SRC + 8], r13
+    mov rdi, qword ptr [rax + TK_PTR]
+    cmp qword ptr [rax + TK_PTR + 8], r13
     jne 2f
     mov rsi, r12
     mov rdx, r13
@@ -443,11 +455,18 @@ FN _sql_finalize
     ret
 
 # int _sql_step(stmt)
-# rbx stmt, r12 db, r13 error code
+#   D5: a fresh statement whose schema generation moved since it was
+#   compiled (another statement or connection changed the schema) is
+#   compiled again from its SQL text with its bindings kept, as SQLite's
+#   sqlite3_step does on SQLITE_SCHEMA (at most SQL_MAX_REPREPARE times; a
+#   compile error is the step's error).
+# rbx stmt, r12 db, r13 error code, r14 re-prepares so far
+.equ SQL_MAX_REPREPARE, 50
 FN _sql_step
     ENTER
     mov rbx, rdi
-    cmp qword ptr [rbx + ST_STATE], 0
+    xor r14d, r14d
+0:  cmp qword ptr [rbx + ST_STATE], 0
     jne 50f
     call _sqlt_get                  # phase T: this thread's SQL block
     test rax, rax
@@ -477,7 +496,41 @@ FN _sql_step
     mov rdi, r13
     call _sql_throw_code
 1:  LDQ rbx, SQT_AP_ST
-    mov rax, qword ptr [rbx + ST_KIND]
+    cmp qword ptr [rbx + ST_NOLOCK], 0  # D5: compiled against this schema?
+    jne 11f
+    mov rdi, qword ptr [r12 + DB_PAGER]
+    call _schema_get
+    test rdx, rdx
+    jz 12f
+    mov r13, rdx
+    mov rdi, rdx
+    call _sq_errstr
+    mov rsi, rax
+    mov rdi, r13
+    call _sql_throw_code
+12: LDQ rbx, SQT_AP_ST
+    mov rdi, qword ptr [r12 + DB_PAGER]
+    mov rax, qword ptr [rdi + PG_SCHEMA_GEN]
+    cmp rax, qword ptr [rbx + ST_SGEN]
+    je 11f
+    call _pager_end_read            # stale: compile it again
+    inc r14
+    cmp r14, SQL_MAX_REPREPARE
+    ja 13f
+    mov rdi, rbx
+    call reprepare
+    test rax, rax
+    jnz 14f
+    mov qword ptr [rbx + ST_STATE], 0
+    jmp 0b
+13: mov eax, SQ_SCHEMA              # SQLITE_SCHEMA
+    LSTR rcx, "database schema has changed"
+    mov qword ptr [r12 + DB_ERRMSG], rcx
+    mov qword ptr [r12 + DB_ERRCODE], rax
+14: mov qword ptr [rbx + ST_STATE], 2   # the compile error (DB_ERRMSG is set)
+    mov qword ptr [rbx + ST_RS], 0
+    LEAVE
+11: mov rax, qword ptr [rbx + ST_KIND]
     cmp rax, STK_SELECT
     je 10f
     cmp rax, STK_PRAGMA
@@ -547,6 +600,48 @@ FN _sql_step
     mov qword ptr [r12 + DB_ERRCODE], rax
     mov qword ptr [rbx + ST_STATE], 2
     mov qword ptr [rbx + ST_RS], 0
+    LEAVE
+
+# err reprepare(st) — compile st's SQL again into a new statement, carry
+# the bindings over (as many as both have) and take its place
+#   rbx st, r12 new statement
+reprepare:
+    ENTER
+    mov rbx, rdi
+    mov rdi, qword ptr [rbx + ST_DB]
+    mov rsi, qword ptr [rbx + ST_SQL]
+    mov rdx, qword ptr [rbx + ST_SQLLEN]
+    call _sql_prepare
+    test rdx, rdx
+    jnz 8f
+    test rax, rax
+    jz 7f
+    mov r12, rax
+    mov rcx, qword ptr [rbx + ST_NPARAM]
+    mov rax, qword ptr [r12 + ST_NPARAM]
+    cmp rax, rcx
+    cmovb rcx, rax
+    inc rcx                         # slots 0 .. n
+    imul rcx, rcx, SLOT_SIZE
+    mov rsi, qword ptr [rbx + ST_PARAMS]
+    mov rdi, qword ptr [r12 + ST_PARAMS]
+    xor eax, eax
+1:  cmp rax, rcx
+    jae 2f
+    mov rdx, qword ptr [rsi + rax]
+    mov qword ptr [rdi + rax], rdx
+    add rax, 8
+    jmp 1b
+2:  xor eax, eax                    # the new statement takes st's place
+3:  cmp rax, ST_SIZE
+    jae 7f
+    mov rdx, qword ptr [r12 + rax]
+    mov qword ptr [rbx + rax], rdx
+    add rax, 8
+    jmp 3b
+7:  xor eax, eax
+    LEAVE
+8:  mov rax, rdx
     LEAVE
 
 # --------------------------------------------------------------------------
@@ -948,18 +1043,162 @@ print_error:
     call print_line
     LEAVE
 
+# void _sql_print_stmt(db, stmt, flags) — run a prepared statement and
+# print its outcome as db:sql does: the rows as a JSON list of column → value
+# maps, {"changes":N,"last_insert_id":"X"} for a statement without columns,
+# or {"error":"<PDO message>"}. stmt 0 = print db's last error. flags bit 0:
+# reset the arena before printing an error (db:sql; the message is kept)
+#   rbx db, r12 stmt, r13 flags, r14 rows array, r15 row array;
+#   locals: PS_COL column, PS_SLOT the row's slot being filled
+.equ PS_COL, 0
+.equ PS_SLOT, 8
+FN _sql_print_stmt
+    ENTER 16
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    test r12, r12
+    jz 70f
+    cmp qword ptr [r12 + ST_NCOL], 0
+    jne 2f
+    mov rdi, r12                    # no columns: {"changes":N,"last_insert_id":"X"}
+    call _sql_step
+    cmp rax, SQ_DONE
+    ja 70f
+    cmp rax, SQ_ROW
+    jb 70f
+    mov rdi, rbx
+    call print_changes
+    jmp 99f
+2:  mov edi, 4                      # the rows: a list of column → value maps
+    call _arr_new
+    mov r14, rax
+3:  mov rdi, r12
+    call _sql_step
+    cmp rax, SQ_ROW
+    je 4f
+    cmp rax, SQ_DONE
+    jne 70f
+    mov edi, V_ARRAY
+    mov rsi, r14
+    xor edx, edx
+    call print_line
+    jmp 99f
+4:  mov rdi, qword ptr [r12 + ST_NCOL]
+    call _arr_new
+    mov r15, rax
+    mov qword ptr [rsp + PS_COL], 0
+5:  mov rcx, qword ptr [rsp + PS_COL]
+    cmp rcx, qword ptr [r12 + ST_NCOL]
+    jae 6f
+    mov rdi, r12
+    mov rsi, rcx
+    call _sql_column_name
+    mov rcx, rdx
+    mov rdx, rax
+    mov esi, V_STR
+    mov rdi, r15
+    call _arr_slot
+    mov qword ptr [rsp + PS_SLOT], rax
+    mov rdi, r12
+    mov rsi, qword ptr [rsp + PS_COL]
+    call _sql_column
+    cmp rax, V_BLOB                 # PDO hands BLOBs over as strings
+    jne 51f
+    mov eax, V_STR
+51: mov r8, qword ptr [rsp + PS_SLOT]
+    mov qword ptr [r8], rax
+    mov qword ptr [r8 + 8], rdx
+    mov qword ptr [r8 + 16], rcx
+    inc qword ptr [rsp + PS_COL]
+    jmp 5b
+6:  mov rdi, r14
+    call _arr_push
+    mov qword ptr [rax], V_ARRAY
+    mov qword ptr [rax + 8], r15
+    mov qword ptr [rax + 16], 0
+    jmp 3b
+70: sub rsp, 512                    # an error line — on a fresh arena
+    mov rsi, qword ptr [rbx + DB_ERRMSG]    # (an "out of memory" statement
+    xor ecx, ecx                    # may have used all of it): the message
+    test rsi, rsi                   # kept on the stack meanwhile
+    jz 72f
+71: cmp rcx, 511
+    jae 72f
+    movzx eax, byte ptr [rsi + rcx]
+    mov byte ptr [rsp + rcx], al
+    test al, al
+    jz 73f
+    inc rcx
+    jmp 71b
+72: mov byte ptr [rsp + rcx], 0
+73: test r13, 1
+    jz 74f
+    call _arena_reset
+74: mov qword ptr [rbx + DB_ERRMSG], rsp
+    mov rdi, rbx
+    call print_error
+    mov qword ptr [rbx + DB_ERRMSG], 0
+    add rsp, 512
+99: LEAVE
+
+# err _sql_exec(db, sql, len) — D5: every statement of the text in turn,
+# rows discarded (sqlite3_exec, PDO::exec); the first error stops it and is
+# returned (DB_ERRMSG / DB_ERRCODE set). Statements live in the arena.
+#   rbx db, r12 sql (cursor), r13 len left, r14 statement length, r15 stmt
+FN _sql_exec
+    ENTER
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    call _sqlt_get
+    test rax, rax
+    jz 97f
+1:  test r13, r13
+    jz 90f
+    mov rdi, r12
+    mov rsi, r13
+    call stmt_len
+    mov r14, rax
+    mov rdi, r12
+    mov rsi, r14
+    call blank_stmt
+    test rax, rax
+    jnz 80f
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r14
+    call _sql_prepare
+    test rdx, rdx
+    jnz 70f
+    test rax, rax
+    jz 80f
+    mov r15, rax
+2:  mov rdi, r15
+    call _sql_step
+    cmp rax, SQ_ROW
+    je 2b
+    cmp rax, SQ_DONE
+    jne 71f
+80: lea rax, [r14 + 1]              # past the ';'
+    cmp rax, r13
+    cmova rax, r13
+    add r12, rax
+    sub r13, rax
+    jmp 1b
+70: mov rax, rdx
+71: LEAVE
+90: xor eax, eax
+    LEAVE
+97: mov eax, SQ_NOMEM
+    LEAVE
+
 # int _sql_cli(path, sql, len)
 # rbx path, r12 sql (cursor), r13 len left, r14 heap copy, r15 db;
-# locals: x24 statement length, x25 stmt, x26 rows array, x27 row array,
-# x28 column, CL_SLOT the row's slot being filled
+# locals: CL_X24 statement length
 .equ CL_X24, 0
-.equ CL_X25, 8
-.equ CL_X26, 16
-.equ CL_X27, 24
-.equ CL_X28, 32
-.equ CL_SLOT, 40
 FN _sql_cli
-    ENTER 48
+    ENTER 16
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
@@ -1000,89 +1239,15 @@ FN _sql_cli
     call _sql_prepare
     test rdx, rdx
     jnz 70f
-    mov qword ptr [rsp + CL_X25], rax   # stmt
-    cmp qword ptr [rax + ST_NCOL], 0
-    jne 2f
-    mov rdi, rax                    # no columns: {"changes":N,"last_insert_id":"X"}
-    call _sql_step
-    cmp rax, SQ_DONE
-    ja 70f
-    cmp rax, SQ_ROW
-    jb 70f
     mov rdi, r15
-    call print_changes
+    mov rsi, rax
+    mov edx, 1                      # reset the arena before an error line
+    call _sql_print_stmt
     jmp 80f
-2:  mov edi, 4                      # the rows: a list of column → value maps
-    call _arr_new
-    mov qword ptr [rsp + CL_X26], rax
-3:  mov rdi, qword ptr [rsp + CL_X25]
-    call _sql_step
-    cmp rax, SQ_ROW
-    je 4f
-    cmp rax, SQ_DONE
-    jne 70f
-    mov edi, V_ARRAY
-    mov rsi, qword ptr [rsp + CL_X26]
-    xor edx, edx
-    call print_line
-    jmp 80f
-4:  mov rax, qword ptr [rsp + CL_X25]
-    mov rdi, qword ptr [rax + ST_NCOL]
-    call _arr_new
-    mov qword ptr [rsp + CL_X27], rax
-    mov qword ptr [rsp + CL_X28], 0
-5:  mov rax, qword ptr [rsp + CL_X25]
-    mov rcx, qword ptr [rsp + CL_X28]
-    cmp rcx, qword ptr [rax + ST_NCOL]
-    jae 6f
-    mov rdi, rax
-    mov rsi, rcx
-    call _sql_column_name
-    mov rcx, rdx
-    mov rdx, rax
-    mov esi, V_STR
-    mov rdi, qword ptr [rsp + CL_X27]
-    call _arr_slot
-    mov qword ptr [rsp + CL_SLOT], rax
-    mov rdi, qword ptr [rsp + CL_X25]
-    mov rsi, qword ptr [rsp + CL_X28]
-    call _sql_column
-    cmp rax, V_BLOB                 # PDO hands BLOBs over as strings
-    jne 51f
-    mov eax, V_STR
-51: mov r8, qword ptr [rsp + CL_SLOT]
-    mov qword ptr [r8], rax
-    mov qword ptr [r8 + 8], rdx
-    mov qword ptr [r8 + 16], rcx
-    inc qword ptr [rsp + CL_X28]
-    jmp 5b
-6:  mov rdi, qword ptr [rsp + CL_X26]
-    call _arr_push
-    mov qword ptr [rax], V_ARRAY
-    mov rcx, qword ptr [rsp + CL_X27]
-    mov qword ptr [rax + 8], rcx
-    mov qword ptr [rax + 16], 0
-    jmp 3b
-70: sub rsp, 512                    # an error line — on a fresh arena
-    mov rsi, qword ptr [r15 + DB_ERRMSG]    # (an "out of memory" statement
-    xor ecx, ecx                    # may have used all of it): the message
-    test rsi, rsi                   # kept on the stack meanwhile
-    jz 72f
-71: cmp rcx, 511
-    jae 72f
-    movzx eax, byte ptr [rsi + rcx]
-    mov byte ptr [rsp + rcx], al
-    test al, al
-    jz 73f
-    inc rcx
-    jmp 71b
-72: mov byte ptr [rsp + rcx], 0
-73: call _arena_reset
-    mov qword ptr [r15 + DB_ERRMSG], rsp
-    mov rdi, r15
-    call print_error
-    mov qword ptr [r15 + DB_ERRMSG], 0
-    add rsp, 512
+70: mov rdi, r15                    # a compile error
+    xor esi, esi
+    mov edx, 1
+    call _sql_print_stmt
 80: mov rax, qword ptr [rsp + CL_X24]   # past the ';'
     inc rax
     cmp rax, r13

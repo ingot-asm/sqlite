@@ -76,10 +76,18 @@ FN _sqlt_exit_hook
     test rdi, rdi
     jz 9f
     mov rax, qword ptr [rdi + TC_SQL]
+    test rax, rax
+    jz 9f
+    push rdi                        # ctx
+    push rax                        # the SQL block
+    sub rsp, 8                      # (aligned for the call)
+    mov rdi, qword ptr [rax + SQT_CONN]  # D5: the thread's database connection
+    call _db_thread_exit
+    add rsp, 8
+    pop rax
+    pop rdi
     mov qword ptr [rdi + TC_SQL], 0
     mov rdi, rax
-    test rdi, rdi
-    jz 9f
     jmp _heap_free
 9:  ret
 

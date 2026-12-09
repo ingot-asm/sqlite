@@ -17,6 +17,8 @@
 //    cstr / int        _sql_errmsg(db) / _sql_errcode(db)
 //    bool              _sql_readonly(stmt)
 //    int               _sql_cli(path, sql, len)     db:sql (exit status)
+//    err               _sql_exec(db, sql, len)      D5: every statement (PDO::exec)
+//    void              _sql_print_stmt(db, stmt, flags)  db:sql's output of one statement
 //
 //  Statements live in the request arena. A query runs entirely at its first
 //  _sql_step (under one read lock); the rows are then handed out one by one.
@@ -293,7 +295,17 @@ FN _sql_prepare
     str x0, [x19, #ST_PARAMS]
     LDQ x9, SQT_PS_PNAMES
     str x9, [x19, #ST_PNAMES]
+    ldr x9, [x19, #ST_NOLOCK]       // D5: the schema generation it was
+    cbnz x9, 81f                    // compiled against (_sql_step re-prepares
+    LDQ x0, SQT_AP_DB               // when it moved)
+    ldr x0, [x0, #DB_PAGER]
+    bl _schema_get
+    LDQ x19, SQT_AP_ST
     LDQ x0, SQT_AP_DB
+    ldr x0, [x0, #DB_PAGER]
+    ldr x9, [x0, #PG_SCHEMA_GEN]
+    str x9, [x19, #ST_SGEN]
+81: LDQ x0, SQT_AP_DB
     ldr x0, [x0, #DB_PAGER]
     bl _pager_end_read
     LDQ x0, SQT_AP_ST
@@ -329,16 +341,17 @@ FN _sql_bind_index
     mov x19, x0
     mov x20, x1
     mov x21, x2
-    ldr x22, [x19, #ST_PNAMES]
+    ldr x22, [x19, #ST_PNAMES]      // (D5: entry i - 1 names parameter i)
     cbz x22, 8f
     mov x23, #1
 1:  ldr x9, [x22, #L_N]
     cmp x23, x9
-    b.hs 8f
+    b.hi 8f
     ldr x10, [x22, #L_DATA]
-    ldr x24, [x10, x23, lsl #3]
+    sub x11, x23, #1
+    ldr x24, [x10, x11, lsl #3]
     cbz x24, 2f
-    ldp x0, x1, [x24, #TK_SRC]
+    ldp x0, x1, [x24, #TK_PTR]
     cmp x1, x21
     b.ne 2f
     mov x1, x20
@@ -420,10 +433,17 @@ FN _sql_finalize
     ret
 
 // int _sql_step(stmt)
+//   D5: a fresh statement whose schema generation moved since it was
+//   compiled (another statement or connection changed the schema) is
+//   compiled again from its SQL text with its bindings kept, as SQLite's
+//   sqlite3_step does on SQLITE_SCHEMA (at most SQL_MAX_REPREPARE times; a
+//   compile error is the step's error).
+.equ SQL_MAX_REPREPARE, 50
 FN _sql_step
     ENTER
     mov x19, x0
-    ldr x9, [x19, #ST_STATE]
+    mov x22, #0                     // re-prepares so far
+0:  ldr x9, [x19, #ST_STATE]
     cbnz x9, 50f
     bl _sqlt_get                    // phase T: this thread's SQL block
     cbz x0, 98f
@@ -452,7 +472,44 @@ FN _sql_step
     mov x0, x21
     bl _sql_throw_code
 1:  LDQ x19, SQT_AP_ST
-    ldr x9, [x19, #ST_KIND]
+    ldr x9, [x19, #ST_NOLOCK]       // D5: compiled against this schema?
+    cbnz x9, 11f
+    ldr x0, [x20, #DB_PAGER]
+    bl _schema_get
+    cbz x1, 12f
+    mov x21, x1
+    mov x0, x1
+    bl _sq_errstr
+    mov x1, x0
+    mov x0, x21
+    bl _sql_throw_code
+12: LDQ x19, SQT_AP_ST
+    ldr x9, [x20, #DB_PAGER]
+    ldr x9, [x9, #PG_SCHEMA_GEN]
+    ldr x10, [x19, #ST_SGEN]
+    cmp x9, x10
+    b.eq 11f
+    ldr x0, [x20, #DB_PAGER]        // stale: compile it again
+    bl _pager_end_read
+    add x22, x22, #1
+    cmp x22, #SQL_MAX_REPREPARE
+    b.hi 13f
+    mov x0, x19
+    bl reprepare
+    cbnz x0, 14f
+    str xzr, [x19, #ST_STATE]
+    b 0b
+13: mov x0, x20                     // SQLITE_SCHEMA
+    mov x1, #SQ_SCHEMA
+    LSTR x2, "database schema has changed"
+    str x2, [x0, #DB_ERRMSG]
+    str x1, [x0, #DB_ERRCODE]
+    mov x0, x1
+14: mov x9, #2                      // the compile error (DB_ERRMSG is set)
+    str x9, [x19, #ST_STATE]
+    str xzr, [x19, #ST_RS]
+    LEAVE
+11: ldr x9, [x19, #ST_KIND]
     cmp x9, #STK_SELECT
     b.eq 10f
     cmp x9, #STK_PRAGMA
@@ -521,6 +578,45 @@ FN _sql_step
     mov x9, #2
     str x9, [x19, #ST_STATE]
     str xzr, [x19, #ST_RS]
+    LEAVE
+
+// err reprepare(st) — compile st's SQL again into a new statement, carry
+// the bindings over (as many as both have) and take its place
+reprepare:
+    ENTER
+    mov x19, x0
+    ldr x0, [x19, #ST_DB]
+    ldr x1, [x19, #ST_SQL]
+    ldr x2, [x19, #ST_SQLLEN]
+    bl _sql_prepare
+    cbnz x1, 8f
+    cbz x0, 7f
+    mov x20, x0
+    ldr x21, [x19, #ST_NPARAM]
+    ldr x9, [x20, #ST_NPARAM]
+    cmp x9, x21
+    csel x21, x9, x21, lo
+    ldr x10, [x19, #ST_PARAMS]
+    ldr x11, [x20, #ST_PARAMS]
+    mov x12, #SLOT_SIZE
+    madd x13, x21, x12, x12         // slots 0 .. n
+    mov x9, #0
+1:  cmp x9, x13
+    b.hs 2f
+    ldr x14, [x10, x9]
+    str x14, [x11, x9]
+    add x9, x9, #8
+    b 1b
+2:  mov x9, #0                      // the new statement takes st's place
+3:  cmp x9, #ST_SIZE
+    b.hs 7f
+    ldr x14, [x20, x9]
+    str x14, [x19, x9]
+    add x9, x9, #8
+    b 3b
+7:  mov x0, #0
+    LEAVE
+8:  mov x0, x1
     LEAVE
 
 // --------------------------------------------------------------------------
@@ -902,43 +998,17 @@ print_error:
     bl print_line
     LEAVE
 
-// int _sql_cli(path, sql, len)
-FN _sql_cli
+// void _sql_print_stmt(db, stmt, flags) — run a prepared statement and
+// print its outcome as db:sql does: the rows as a JSON list of column → value
+// maps, {"changes":N,"last_insert_id":"X"} for a statement without columns,
+// or {"error":"<PDO message>"}. stmt 0 = print db's last error. flags bit 0:
+// reset the arena before printing an error (db:sql; the message is kept)
+FN _sql_print_stmt
     ENTER
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    bl _sqlt_get                    // phase T: this thread's SQL block
-    cbz x0, 97f
-    // the text must outlive the per-statement arena resets
-    add x0, x21, #1
-    bl _heap_alloc
-    cbz x0, 97f
-    mov x22, x0
-    mov x1, x20
-    mov x2, x21
-    bl _mem_copy
-    mov x20, x22
-    mov x0, x19
-    bl _sql_open
-    cbnz x1, 96f
-    mov x23, x0                     // db
-1:  cbz x21, 90f
-    mov x0, x20
-    mov x1, x21
-    bl stmt_len
-    mov x24, x0                     // this statement's length
-    bl _arena_reset
-    mov x0, x20
-    mov x1, x24
-    bl blank_stmt
-    cbnz x0, 80f
-    mov x0, x23
-    mov x1, x20
-    mov x2, x24
-    bl _sql_prepare
-    cbnz x1, 70f
-    mov x25, x0                     // stmt
+    mov x23, x0
+    mov x25, x1
+    mov x22, x2
+    cbz x25, 70f
     ldr x9, [x25, #ST_NCOL]
     cbnz x9, 2f
     mov x0, x25                     // no columns: {"changes":N,"last_insert_id":"X"}
@@ -949,7 +1019,7 @@ FN _sql_cli
     b.lo 70f
     mov x0, x23
     bl print_changes
-    b 80f
+    b 99f
 2:  mov x0, #4                      // the rows: a list of column → value maps
     bl _arr_new
     mov x26, x0
@@ -963,7 +1033,7 @@ FN _sql_cli
     mov x1, x26
     mov x2, #0
     bl print_line
-    b 80f
+    b 99f
 4:  ldr x0, [x25, #ST_NCOL]
     bl _arr_new
     mov x27, x0
@@ -1009,13 +1079,106 @@ FN _sql_cli
     add x9, x9, #1
     b 71b
 72: strb wzr, [sp, x9]
-73: bl _arena_reset
-    mov x9, sp
+73: tbz x22, #0, 74f
+    bl _arena_reset
+74: mov x9, sp
     str x9, [x23, #DB_ERRMSG]
     mov x0, x23
     bl print_error
     str xzr, [x23, #DB_ERRMSG]
     add sp, sp, #512
+99: LEAVE
+
+// err _sql_exec(db, sql, len) — D5: every statement of the text in turn,
+// rows discarded (sqlite3_exec, PDO::exec); the first error stops it and is
+// returned (DB_ERRMSG / DB_ERRCODE set). Statements live in the arena.
+FN _sql_exec
+    ENTER
+    mov x23, x0
+    mov x20, x1
+    mov x21, x2
+    bl _sqlt_get
+    cbz x0, 97f
+1:  cbz x21, 90f
+    mov x0, x20
+    mov x1, x21
+    bl stmt_len
+    mov x24, x0
+    mov x0, x20
+    mov x1, x24
+    bl blank_stmt
+    cbnz x0, 80f
+    mov x0, x23
+    mov x1, x20
+    mov x2, x24
+    bl _sql_prepare
+    cbnz x1, 70f
+    cbz x0, 80f
+    mov x25, x0
+2:  mov x0, x25
+    bl _sql_step
+    cmp x0, #SQ_ROW
+    b.eq 2b
+    cmp x0, #SQ_DONE
+    b.ne 71f
+80: add x24, x24, #1                // past the ';'
+    cmp x24, x21
+    csel x24, x21, x24, hi
+    add x20, x20, x24
+    sub x21, x21, x24
+    b 1b
+70: mov x0, x1
+71: LEAVE
+90: mov x0, #0
+    LEAVE
+97: mov x0, #SQ_NOMEM
+    LEAVE
+
+// int _sql_cli(path, sql, len)
+FN _sql_cli
+    ENTER
+    mov x19, x0
+    mov x20, x1
+    mov x21, x2
+    bl _sqlt_get                    // phase T: this thread's SQL block
+    cbz x0, 97f
+    // the text must outlive the per-statement arena resets
+    add x0, x21, #1
+    bl _heap_alloc
+    cbz x0, 97f
+    mov x22, x0
+    mov x1, x20
+    mov x2, x21
+    bl _mem_copy
+    mov x20, x22
+    mov x0, x19
+    bl _sql_open
+    cbnz x1, 96f
+    mov x23, x0                     // db
+1:  cbz x21, 90f
+    mov x0, x20
+    mov x1, x21
+    bl stmt_len
+    mov x24, x0                     // this statement's length
+    bl _arena_reset
+    mov x0, x20
+    mov x1, x24
+    bl blank_stmt
+    cbnz x0, 80f
+    mov x0, x23
+    mov x1, x20
+    mov x2, x24
+    bl _sql_prepare
+    cbnz x1, 70f
+    mov x1, x0
+    mov x0, x23
+    mov x2, #1                      // reset the arena before an error line
+    bl _sql_print_stmt
+    b 80f
+70: mov x0, x23                     // a compile error
+    mov x1, #0
+    mov x2, #1
+    bl _sql_print_stmt
 80: add x24, x24, #1                // past the ';'
     cmp x24, x21
     csel x24, x21, x24, hi

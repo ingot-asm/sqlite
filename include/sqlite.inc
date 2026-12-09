@@ -91,7 +91,8 @@
 /* phase T: threads (Os.<arch>.s; ENGINE.md "SQL engine — threads") */
 .equ PG_INODE,     2536     /* INODE* shared by every pager of this file in the process */
 .equ PG_BUSYTO,    2544     /* busy timeout in ms (0 = SQ_BUSY at once; _sql_open: 60000 as PDO) */
-.equ PG_SIZE,      2552
+.equ PG_SCHEMA_GEN, 2552   /* D5: bumped by _schema_get each time it loads a schema (statements compare it: re-prepare) */
+.equ PG_SIZE,      2560
 
 // INODE (persistent heap, one per (st_dev, st_ino), list _sq_inodes): SQLite's
 // unixInodeInfo. IN_MUTEX guards the rest; the list itself _sq_inodes_mtx.
@@ -228,6 +229,7 @@
 //  SQL engine (D3) — contract: framework/View/ENGINE.md, "SQL engine"
 // =============================================================================
 .equ SQ_INTERRUPT, 9        /* "interrupted" (runaway query guard) */
+.equ SQ_SCHEMA,    17       /* D5: "database schema has changed" (re-prepare gave up) */
 .equ SQ_RANGE,     25       /* bind index out of range */
 .equ SQ_ROW,       100
 .equ SQ_DONE,      101

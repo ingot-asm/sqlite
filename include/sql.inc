@@ -502,7 +502,8 @@
 .equ ST_SQL, 184
 .equ ST_SQLLEN, 192
 .equ ST_NOLOCK, 200          /* phase T: BEGIN / COMMIT / ROLLBACK / SAVEPOINT / RELEASE: no statement SHARED lock */
-.equ ST_SIZE, 208
+.equ ST_SGEN, 208            /* D5: PG_SCHEMA_GEN the statement was compiled against (re-prepare when it moved) */
+.equ ST_SIZE, 216
 
 .equ STK_SELECT, 1
 .equ STK_PRAGMA, 2
@@ -866,4 +867,5 @@
 .equ SQT_FPD_IDP,      536   /* FuncPrintf: fpd_idp */
 .equ SQT_FPD_SIGN,     544   /* FuncPrintf: fpd_sign */
 .equ SQT_FPD_SPEC,     552   /* FuncPrintf: fpd_spec */
+.equ SQT_CONN,         560   /* D5: Database/Connection's per-thread CONN* (closed by _sqlt_exit_hook) */
 .equ SQT_SIZE,         576

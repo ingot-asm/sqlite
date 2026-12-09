@@ -26,6 +26,9 @@
 #           spill-<point> runs it with DB_CACHE_SIZE=10 (dirty pages spilled);
 #           `hot` kills a sqlite3 CLI mid-transaction (cache spilled to the
 #           file) and our binary must roll its journal back
+#   prep    tests/db/prep/<case>.prep   → ingot __prep <db> <file> (D5: two
+#           connections, statements prepared, kept and run after schema
+#           changes: SQLite's automatic re-prepare); golden from run.php prep
 #   mt      bank | nowait | interop | locks → ingot __mt <db> <threads>
 #           tests/db/mt/<script>.mt (phase T: real threads, one connection
 #           each, on one file); no golden: the run's counts must match the
@@ -87,6 +90,7 @@ robust:errors
 robust:reread
 robust:memory
 $(ls tests/db/btw 2>/dev/null | sed -n 's/\.btw$//p' | sort | sed 's/^/btw:/')
+$(ls tests/db/prep 2>/dev/null | sed -n 's/\.prep$//p' | sort | sed 's/^/prep:/')
 crash:after-journal-write
 crash:after-journal-sync
 crash:mid-db-write
@@ -362,6 +366,7 @@ for mc in $cases; do
         sql)    src=tests/db/sql/$c.sql ;;
         tinker) src=tests/db/cases/$c.php ;;
         btw)    src=tests/db/btw/$c.btw ;;
+        prep)   src=tests/db/prep/$c.prep ;;
         dump)   src=tests/db/fixtures/$c.sql ;;
         robust|crash|mt)
             case $mode:$c in
@@ -382,7 +387,7 @@ for mc in $cases; do
                 fail=$((fail + 1)); failed="$failed $mc"; printf '  \033[31m✗\033[0m %s\n' "$mc"
             fi
             continue ;;
-        *) echo "  unknown mode in '$mc' (use sql:, tinker:, dump:, robust:, btw:, crash: or mt:<case>)"; fail=$((fail + 1)); continue ;;
+        *) echo "  unknown mode in '$mc' (use sql:, tinker:, dump:, robust:, btw:, prep:, crash: or mt:<case>)"; fail=$((fail + 1)); continue ;;
     esac
     [ -f "$src" ] || { echo "  no case file $src"; fail=$((fail + 1)); failed="$failed $mc"; continue; }
     db=$TMP/$mode-$c.sqlite
@@ -401,6 +406,8 @@ for mc in $cases; do
             printf '%s\n' "--- state" >> "$out"
             "$sq" -batch "$db" .dump 'PRAGMA user_version' 'PRAGMA integrity_check' >> "$out" 2>&1
         fi
+    elif [ "$mode" = prep ]; then
+        limited $RUNNER "$BIN" __prep "$db" "$src" > "$out" 2>"$err" < /dev/null
     elif [ "$mode" = btw ]; then
         limited $RUNNER "$BIN" __btw "$db" "$src" > "$out" 2>"$err" < /dev/null
         printf '%s\n' "--- state" >> "$out"
@@ -412,9 +419,17 @@ for mc in $cases; do
     else
         case_lines "$src" > "$TMP/lines"
         while IFS= read -r line; do
-            DB_DATABASE=$db $RUNNER "$BIN" tinker --execute="$line" >> "$out" 2>>"$err" < /dev/null \
-                || printf '\n' >> "$out"     # keep one output line per expression
+            DB_DATABASE=$db $RUNNER "$BIN" tinker --execute="$line" >> "$out.raw" 2>>"$err" < /dev/null \
+                || printf '\n' >> "$out.raw"     # keep one output line per expression
         done < "$TMP/lines"
+        # the database's path prints as <db>, also JSON-escaped (run.php
+        # does the same)
+        A=$db B=$(printf '%s' "$db" | sed 's#/#\\/#g') awk '{
+            n = split(ENVIRON["A"] "\n" ENVIRON["B"], pat, "\n")
+            for (k = 1; k <= n; k++)
+                while ((i = index($0, pat[k])) > 0)
+                    $0 = substr($0, 1, i - 1) "<db>" substr($0, i + length(pat[k]))
+            print }' "$out.raw" > "$out"; rm -f "$out.raw"
     fi
     if grep -q 'not implemented yet' "$err"; then
         pending=$((pending + 1))

@@ -1,0 +1,22 @@
+{"changes":0,"last_insert_id":"0"}
+{"changes":2,"last_insert_id":"2"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+[{"x":1,"y":"one","z":7},{"x":2,"y":"two","z":7}]
+[{"n":0}]
+{"changes":1,"last_insert_id":"3"}
+[{"x":1,"y":"one","z":7},{"x":2,"y":"two","z":7},{"x":3,"y":"three","z":7}]
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"error":"SQLSTATE[HY000]: General error: 1 no such column: y"}
+{"changes":0,"last_insert_id":"0"}
+{"changes":0,"last_insert_id":"0"}
+[{"why":"one"}]
+{"error":"SQLSTATE[HY000]: General error: 1 no such table: v"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"3"}
+{"changes":1,"last_insert_id":"1"}
+[{"x":3,"why":"three"},{"x":2,"why":"two"},{"x":1,"why":"one"}]
+[{"name":"posts"},{"name":"posts_user_id_index"},{"name":"sqlite_sequence"},{"name":"t"},{"name":"users"},{"name":"users_email_unique"},{"name":"w"}]

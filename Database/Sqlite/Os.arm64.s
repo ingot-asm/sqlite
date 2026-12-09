@@ -75,9 +75,16 @@ FN _sqlt_get
 FN _sqlt_exit_hook
     cbz x0, 9f
     ldr x9, [x0, #TC_SQL]
+    cbz x9, 9f
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    stp x0, x9, [sp, #16]
+    ldr x0, [x9, #SQT_CONN]         // D5: the thread's database connection
+    bl _db_thread_exit
+    ldp x0, x9, [sp, #16]
     str xzr, [x0, #TC_SQL]
     mov x0, x9
-    cbz x0, 9f
+    ldp x29, x30, [sp], #32
     b _heap_free
 9:  ret
 

@@ -78,6 +78,12 @@ FN _sq_errstr
 1:  cmp x0, #SQ_FULL
     b.ne 1f
     LSTR x9, "database or disk is full"
+1:  cmp x0, #SQ_RANGE               // D5 (PDO binds)
+    b.ne 1f
+    LSTR x9, "column index out of range"
+1:  cmp x0, #SQ_SCHEMA
+    b.ne 1f
+    LSTR x9, "database schema has changed"
 1:  cmp x0, #SQ_AUTOVAC
     b.ne 1f
     LSTR x9, "writing auto_vacuum databases is not supported"
@@ -444,9 +450,18 @@ begin_read_once:
     add sp, sp, #112
     LEAVE
 
-    // an empty file: no pages, nothing cached
-70: mov x0, x19
+    // an empty file: no pages, nothing cached (D5: an empty schema that
+    // was loaded from an empty file stays, so statements need not re-prepare)
+70: ldr x9, [x19, #PG_HDRVALID]
+    cbnz x9, 71f
+    ldr x9, [x19, #PG_NPAGES]
+    cbnz x9, 71f
+    mov x0, x19
+    bl pager_drop_pages
+    b 72f
+71: mov x0, x19
     bl pager_drop
+72:
     str xzr, [x19, #PG_HDRVALID]
     str xzr, [x19, #PG_NPAGES]
     str xzr, [x19, #PG_CHANGE]

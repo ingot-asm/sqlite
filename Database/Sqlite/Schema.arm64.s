@@ -27,6 +27,9 @@ FN _schema_get
     bl _schema_load
     cbnz x1, 9f
     str x0, [x19, #PG_SCHEMA]
+    ldr x9, [x19, #PG_SCHEMA_GEN]   // D5: statements compiled earlier re-prepare
+    add x9, x9, #1
+    str x9, [x19, #PG_SCHEMA_GEN]
 1:  mov x1, #SQ_OK
 9:  LEAVE
 

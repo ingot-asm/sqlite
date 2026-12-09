@@ -28,6 +28,7 @@ FN _schema_get
     test rdx, rdx
     jnz 9f
     mov qword ptr [rbx + PG_SCHEMA], rax
+    inc qword ptr [rbx + PG_SCHEMA_GEN]  # D5: statements compiled earlier re-prepare
 1:  mov edx, SQ_OK
 9:  LEAVE
 
