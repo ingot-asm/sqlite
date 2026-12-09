@@ -5,8 +5,7 @@
 # of every table, a cksum of `.dump --preserve-rowids` (the contents, kept
 # out of the golden because overflow values make it large), the header
 # fields and integrity_check.
-sq=${SQLITE3:-$(command -v sqlite3 2>/dev/null)}
-[ -n "$sq" ] || sq=$HOME/Android/platform-tools/sqlite3
+sq=$("$(dirname "$0")/../../../tools/sqlite3.sh") || exit 1
 db=$1
 "$sq" -batch "$db" "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || sql FROM sqlite_schema ORDER BY rowid" 2>&1
 for t in $("$sq" -batch "$db" "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name" 2>/dev/null); do

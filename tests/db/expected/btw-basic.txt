@@ -7,7 +7,7 @@
 table big big CREATE TABLE big(a, b)
 index bigi big CREATE INDEX bigi ON big(a)
 count big: 1
-dump: 3307646159 157
+dump: 1966098155 157
 user_version: 1234
 application_id: -99
 page_size: 512

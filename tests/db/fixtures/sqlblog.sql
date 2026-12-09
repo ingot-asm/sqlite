@@ -1,6 +1,7 @@
 -- The "sqlblog" fixture (SQL engine cases): a Laravel-shaped blog with
 -- users, posts, comments, tags and a pivot table, plus secondary indexes.
 -- Built into fixtures/build/sqlblog.sqlite by fixtures/build.sh (real sqlite3).
+PRAGMA auto_vacuum = NONE;
 PRAGMA page_size = 4096;
 CREATE TABLE "users" (
   "id" integer primary key autoincrement not null,

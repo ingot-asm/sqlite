@@ -12,7 +12,7 @@
 [{"user_version":0}]
 [{"schema_version":19}]
 [{"page_size":1024}]
-[{"page_count":31}]
+[{"page_count":30}]
 [{"freelist_count":0}]
 [{"encoding":"UTF-8"}]
 [{"foreign_keys":0}]

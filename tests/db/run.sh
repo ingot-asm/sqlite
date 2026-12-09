@@ -58,6 +58,10 @@ export TZ=UTC
 export APP_ENV=testing
 export DB_CONNECTION=sqlite
 
+# The reference sqlite3 CLI: the pinned official sqlite.org build (tools/sqlite3.sh)
+SQLITE3=$(tools/sqlite3.sh) || exit 1
+export SQLITE3
+
 tests/db/fixtures/build.sh || exit 1
 
 TMP=$(mktemp -d)
@@ -148,8 +152,7 @@ robust_fixture() {
 
 # robust reread: one process, two passes, the file changed in between
 robust_reread() {
-    sq=${SQLITE3:-$(command -v sqlite3 2>/dev/null)}
-    [ -n "$sq" ] || sq=$HOME/Android/platform-tools/sqlite3
+    sq=$SQLITE3
     db=$TMP/reread.sqlite fifo=$TMP/reread.fifo out=$TMP/reread.out
     cp tests/db/fixtures/build/blog.sqlite "$db"
     rm -f "$fifo"; mkfifo "$fifo" || return 1
@@ -259,8 +262,7 @@ crash_point() {
 # crash hot: a sqlite3 CLI killed in the middle of a transaction whose cache
 # spilled into the file; our binary (a read: db:dump) must roll it back.
 crash_hot() {
-    sq=${SQLITE3:-$(command -v sqlite3 2>/dev/null)}
-    [ -n "$sq" ] || sq=$HOME/Android/platform-tools/sqlite3
+    sq=$SQLITE3
     db=$TMP/crash-hot.sqlite
     rm -f "$db" "$db-journal"
     "$sq" "$db" "PRAGMA page_size = 1024; CREATE TABLE t(a, b); CREATE INDEX ti ON t(a);
@@ -280,8 +282,7 @@ crash_hot() {
 # mt: — phase T. mt_run <db> <threads> <script> → $TMP/mt.out; then the
 # helpers read its counts. sqlite3 is the CLI's.
 mt_sq() {
-    sq=${SQLITE3:-$(command -v sqlite3 2>/dev/null)}
-    [ -n "$sq" ] || sq=$HOME/Android/platform-tools/sqlite3
+    sq=$SQLITE3
     "$sq" "$@"
 }
 mt_run() {
@@ -401,8 +402,7 @@ for mc in $cases; do
         # `-- check: state`: the final database as the sqlite3 CLI sees it
         # (dump, user_version, integrity_check), as run.php appends it
         if grep -q '^-- *check: *state' "$src"; then
-            sq=${SQLITE3:-$(command -v sqlite3 2>/dev/null)}
-            [ -n "$sq" ] || sq=$HOME/Android/platform-tools/sqlite3
+            sq=$SQLITE3
             printf '%s\n' "--- state" >> "$out"
             "$sq" -batch "$db" .dump 'PRAGMA user_version' 'PRAGMA integrity_check' >> "$out" 2>&1
         fi

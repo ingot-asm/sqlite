@@ -18,7 +18,7 @@ count t12_971: 6
 count t13_918: 19
 count t6_68: 7
 count t7_16: 13
-dump: 2585638010 415448
+dump: 173840467 415448
 user_version: 203883767
 application_id: 1363628980
 page_size: 4096

@@ -1,6 +1,7 @@
 -- The "sqlmix" fixture (SQL engine cases): numbers, NULL-heavy rows, mixed
 -- affinities, collations, a WITHOUT ROWID table, a column added later,
 -- expression / partial / descending indexes.
+PRAGMA auto_vacuum = NONE;
 PRAGMA page_size = 1024;
 CREATE TABLE nums (n INTEGER PRIMARY KEY, sq INTEGER, half REAL, txt TEXT, parity TEXT);
 WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 200)
