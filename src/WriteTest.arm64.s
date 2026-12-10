@@ -598,7 +598,7 @@ wt_row_a:
 // cstr|0 wt_schema_add(type, name_ptr, name_len, root, sql_ptr, sql_len)
 wt_schema_add:
     ENTER
-    sub sp, sp, #(5 * 24 + 16)
+    sub sp, sp, #((5 * 24 + 16 + 15) & ~15)   // sp stays 16-aligned (macOS enforces it)
     mov x19, x0
     mov x20, x1
     mov x21, x2
@@ -648,7 +648,7 @@ wt_schema_add:
 92: bl _sqlite_errstr
     b 99f
 91: LSTR x0, "out of memory"
-99: add sp, sp, #(5 * 24 + 16)
+99: add sp, sp, #((5 * 24 + 16 + 15) & ~15)   // sp stays 16-aligned (macOS enforces it)
     LEAVE
 
 // (ptr, len) wt_cat(a, alen, b, blen, c, clen) — three slices in the arena
@@ -914,7 +914,7 @@ wt_cat_left:
 // as wt_schema_add, tbl_name = token 2
 wt_schema_add_tbl:
     ENTER
-    sub sp, sp, #(5 * 24 + 16)
+    sub sp, sp, #((5 * 24 + 16 + 15) & ~15)   // sp stays 16-aligned (macOS enforces it)
     mov x19, x0
     mov x20, x1
     mov x21, x2
@@ -966,7 +966,7 @@ wt_schema_add_tbl:
 92: bl _sqlite_errstr
     b 99f
 91: LSTR x0, "out of memory"
-99: add sp, sp, #(5 * 24 + 16)
+99: add sp, sp, #((5 * 24 + 16 + 15) & ~15)   // sp stays 16-aligned (macOS enforces it)
     LEAVE
 
 // collect: x0 = name ptr, x1 = len → wt_drop entries [root, schema rowid],

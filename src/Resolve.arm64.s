@@ -2979,7 +2979,7 @@ cte_columns:
     LA x3, l_cten4
     bl _sqlite_msg
     bl _sqlite_throw
-1:  sub sp, sp, #SR_SIZE + 16       // a scratch SRC for src_cols_from_sel
+1:  sub sp, sp, #((SR_SIZE + 16 + 15) & ~15)   // a scratch SRC for src_cols_from_sel; 16-aligned
     mov x0, sp
     mov x1, x20
     ldr x2, [x19, #CT_COLS]
@@ -2988,7 +2988,7 @@ cte_columns:
     str x9, [x19, #CT_NCOL]
     ldr x9, [sp, #SR_COLS]
     str x9, [x19, #CT_NAMES]
-    add sp, sp, #SR_SIZE + 16
+    add sp, sp, #((SR_SIZE + 16 + 15) & ~15)
     LEAVE
 
 // bool sel_refs_name(sel, ptr, len) — the rightmost core's FROM names it
