@@ -803,11 +803,11 @@
 
 // --- per-thread SQL state (phase T) ---------------------------------------------
 // One block per thread, reached through the thread context's TC_SQL slot
-// (thread.inc): allocated from the heap by _sqlt_get (Os.<arch>.s) at the
-// first engine entry point the thread calls (_sql_prepare, _sql_step,
-// _sql_cli, the test hooks) and freed by _sqlt_exit_hook (HOOK_THREAD_EXIT) when the thread
+// (thread.inc): allocated from the heap by _sqlite_t_get (Os.<arch>.s) at the
+// first engine entry point the thread calls (_sqlite_prepare, _sqlite_step,
+// _sqlite_cli, the test hooks) and freed by _sqlite_t_exit_hook (HOOK_THREAD_EXIT) when the thread
 // exits. Engine code reaches the fields with the SQLT / LDQ / STQ / LAQ
-// macros (framework/include/arch/<arch>/sqlthread.inc). Every field was a
+// macros (Sqlite/include/arch/<arch>/sqlthread.inc). Every field was a
 // global before phase T; the old symbol is in the comment.
 .equ SQT_CTX,          0     /* _sql_ctx: CTX* errors go to */
 .equ SQT_JMP,          8     /* _sql_jmp: sp, fp, pc of the catch point (24 bytes) */
@@ -867,5 +867,5 @@
 .equ SQT_FPD_IDP,      536   /* FuncPrintf: fpd_idp */
 .equ SQT_FPD_SIGN,     544   /* FuncPrintf: fpd_sign */
 .equ SQT_FPD_SPEC,     552   /* FuncPrintf: fpd_spec */
-.equ SQT_CONN,         560   /* D5: Database/Connection's per-thread CONN* (closed by _sqlt_exit_hook) */
+.equ SQT_CONN,         560   /* unused since P1-0 (Database keeps T_db_conn); reserved */
 .equ SQT_SIZE,         576

@@ -2,7 +2,7 @@
 #  sqlthread.inc (x86-64) — access to the SQL engine's per-thread block
 #  (phase T; layout SQT_* in sql.inc, contract ENGINE.md "SQL engine —
 #  threads"). The block must exist: every engine entry point calls
-#  _sqlt_get first (Database/Sqlite/Os.<arch>.s). Macros only.
+#  _sqlite_t_get first (Database/Sqlite/Os.<arch>.s). Macros only.
 #
 #  The thread context is fs-based on x86-64 (thread.inc: fs:[0] = TC_SELF),
 #  so the block is one load away: fs:[TC_SQL].

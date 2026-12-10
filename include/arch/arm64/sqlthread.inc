@@ -2,7 +2,7 @@
 //  sqlthread.inc (AArch64) — access to the SQL engine's per-thread block
 //  (phase T; layout SQT_* in sql.inc, contract ENGINE.md "SQL engine —
 //  threads"). The block must exist: every engine entry point calls
-//  _sqlt_get first (Database/Sqlite/Os.<arch>.s). Macros only.
+//  _sqlite_t_get first (Database/Sqlite/Os.<arch>.s). Macros only.
 //
 //    SQLT xN            xN = this thread's SQL block
 //    LDQ  xN, FIELD     xN = block->FIELD

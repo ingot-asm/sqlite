@@ -66,7 +66,7 @@
 .equ PG_PATH,      2344     /* heap cstr: the database path */
 .equ PG_JPATH,     2352     /* heap cstr: path + "-journal" */
 .equ PG_JFD,       2360     /* journal fd, -1 = not open */
-.equ PG_TXN,       2368     /* 1 inside a write transaction (_pager_begin_write .. commit/rollback) */
+.equ PG_TXN,       2368     /* 1 inside a write transaction (_sqlite_pager_begin_write .. commit/rollback) */
 .equ PG_ORIGNP,    2376     /* database size in pages when the transaction began */
 .equ PG_JNREC,     2384     /* page records in the journal */
 .equ PG_JOFF,      2392     /* journal offset of the next record */
@@ -78,7 +78,7 @@
 .equ PG_SPCAP,     2440     /* its capacity (records) */
 .equ PG_SPSEQ,     2448     /* savepoint id counter */
 .equ PG_FAULT,     2456     /* DB_FAULT point (FAULT_*), 0 = none */
-.equ PG_SCHEMA_OLD, 2464    /* the schema replaced by the last _pager_bump_schema_cookie (freed later) */
+.equ PG_SCHEMA_OLD, 2464    /* the schema replaced by the last _sqlite_pager_bump_schema_cookie (freed later) */
 .equ PG_RWFD,      2472     /* 1: a read-only pager reopened O_RDWR to roll back a hot journal */
 .equ PG_JBUF,      2480     /* heap: one journal record (4 + page + 4) */
 /* phase M: the cache budget (PRAGMA cache_size) and dirty-page spill */
@@ -90,13 +90,13 @@
 .equ PG_NSPILL,    2528     /* pages spilled (statistics, MEMORY_DEBUG) */
 /* phase T: threads (Os.<arch>.s; ENGINE.md "SQL engine — threads") */
 .equ PG_INODE,     2536     /* INODE* shared by every pager of this file in the process */
-.equ PG_BUSYTO,    2544     /* busy timeout in ms (0 = SQ_BUSY at once; _sql_open: 60000 as PDO) */
-.equ PG_SCHEMA_GEN, 2552   /* D5: bumped by _schema_get each time it loads a schema (statements compare it: re-prepare) */
+.equ PG_BUSYTO,    2544     /* busy timeout in ms (0 = SQ_BUSY at once; _sqlite_open: 60000 as PDO) */
+.equ PG_SCHEMA_GEN, 2552   /* D5: bumped by _sqlite_schema_get each time it loads a schema (statements compare it: re-prepare) */
 .equ PG_SIZE,      2560
 
-// INODE (persistent heap, one per (st_dev, st_ino), list _sq_inodes): SQLite's
-// unixInodeInfo. IN_MUTEX guards the rest; the list itself _sq_inodes_mtx.
-.equ IN_MUTEX,     0        /* _mutex_lock word */
+// INODE (persistent heap, one per (st_dev, st_ino), list _sqlite_inodes): SQLite's
+// unixInodeInfo. IN_MUTEX guards the rest; the list itself _sqlite_inodes_mtx.
+.equ IN_MUTEX,     0        /* _core_mutex_lock word */
 .equ IN_DEV,       8
 .equ IN_INO,       16
 .equ IN_NREF,      24       /* pagers attached */
@@ -222,7 +222,7 @@
 
 .equ SEF_WITHOUT_ROWID, 1   /* a table whose root page is an index b-tree */
 
-// --- D4: record encoding flags (_rec_encode) -------------------------------------
+// --- D4: record encoding flags (_sqlite_rec_encode) -------------------------------------
 .equ REC_FMT4, 1            /* integers 0 / 1 as serial types 8 / 9 (schema format >= 4) */
 
 // =============================================================================
@@ -246,7 +246,7 @@
 .equ CTX_ERR,     0         /* error message cstr, 0 = none */
 .equ CTX_ERRCODE, 8         /* SQ_* code of the error (default SQ_ERROR) */
 .equ CTX_DB,      16        /* DB* */
-.equ CTX_NOW,     24        /* statement time, unix microseconds; 0 = not yet taken (_sql_now) */
+.equ CTX_NOW,     24        /* statement time, unix microseconds; 0 = not yet taken (_sqlite_now) */
 .equ CTX_COLL,    32        /* collation fn of the current call, 0 = BINARY */
 .equ CTX_FUNC,    40        /* SF entry of the current call */
 .equ CTX_STEPS,   48        /* runaway guard counter */
@@ -281,9 +281,9 @@
 
 // --- value subtypes (SQL engine only; never seen outside it) -------------------
 // SQLite's sqlite3_result_subtype 'J' rides in the type word: a V_STR with
-// the JSON subtype is V_JSON. Only _sql_eval_st, the argv of SFF_SUBTYPE /
+// the JSON subtype is V_JSON. Only _sqlite_eval_st, the argv of SFF_SUBTYPE /
 // SFF_PASS calls and the rows / values listed in ENGINE.md ("JSON subtype")
-// carry it; _sql_eval and _sql_column always give a plain V_STR.
+// carry it; _sqlite_eval and _sqlite_column always give a plain V_STR.
 .equ VF_JSON, 0x100
 .equ V_JSON,  (V_STR | VF_JSON)
 
@@ -298,8 +298,8 @@
 .macro SQL_FUNCTIONS_BEGIN
     SECTION_CONST
     .p2align 3
-    .globl _sql_functions
-_sql_functions:
+    .globl _sqlite_functions
+_sqlite_functions:
     SECTION_TEXT
 .endm
 
@@ -320,8 +320,8 @@ l_sqf_\@: .asciz "\name"
 .macro SQL_TVFS_BEGIN
     SECTION_CONST
     .p2align 3
-    .globl _sql_tvfs
-_sql_tvfs:
+    .globl _sqlite_tvfs
+_sqlite_tvfs:
     SECTION_TEXT
 .endm
 
