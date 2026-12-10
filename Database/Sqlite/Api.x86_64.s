@@ -1272,3 +1272,57 @@ FN _sql_cli
     LEAVE
 97: mov eax, 1
     LEAVE
+
+# ---------------------------------------------------------------------------
+#  db:sql <file|-> — reads the SQL text (stdin for "-") and runs it on
+#  $DB_DATABASE (default database/database.sqlite) through _sql_cli. A
+#  `commands` registry entry (Sqlite/registry.s; moved here from the
+#  console in phase R).
+#  rbx path, r12 buffer, r13 bytes read
+# ---------------------------------------------------------------------------
+FN _sql_cli_command
+    ENTER
+    cmp rdi, 3
+    jl 8f
+    mov rbx, qword ptr [rsi + 16]
+    call _arena_reset
+    mov rdi, rbx
+    LSTR rsi, "-"
+    call _str_cmp_eq
+    test rax, rax
+    jz 1f
+    xor edi, edi                            # stdin, any size (phase M: was 1 MiB)
+    call _fd_read_heap
+    test rax, rax
+    jz 7f
+    mov r12, rax
+    mov r13, rdx
+    jmp 3f
+1:  mov rdi, rbx                            # (was _file_read: the arena)
+    call _file_read_heap
+    test rax, rax
+    jz 7f
+    mov r12, rax
+    mov r13, rdx
+3:  LSTR rdi, "DB_DATABASE"            # the database: $DB_DATABASE
+    call _getenv
+    test rax, rax
+    jnz 4f
+    LSTR rax, "database/database.sqlite"
+4:  mov rdi, rax
+    mov rsi, r12
+    mov rdx, r13
+    call _sql_cli                   # Database/Sqlite/Api
+    LEAVE
+7:  LSTR rdi, "db:sql: cannot read "
+    call _eprint_cstr
+    mov rdi, rbx
+    call _eprint_cstr
+    LSTR rdi, "\n"
+    call _eprint_cstr
+    mov eax, 1
+    LEAVE
+8:  LSTR rdi, "Usage: ingot db:sql <file|->\n"
+    call _eprint_cstr
+    mov eax, 1
+    LEAVE

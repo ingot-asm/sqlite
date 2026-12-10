@@ -5,7 +5,7 @@
 //  threads"; layouts: sqlite.inc (IN_*, PG_INODE, PG_BUSYTO), sql.inc (SQT_*).
 //
 //    block      _sqlt_get()                 this thread's SQL block (0 = no memory)
-//    void       _sqlt_exit_hook(ctx)        _tc_exit_hook: frees ctx's block
+//    void       _sqlt_exit_hook(ctx)        HOOK_THREAD_EXIT: frees ctx's block
 //    err        _os_attach(pager)           PG_FD's inode entry → PG_INODE
 //    void       _os_detach(pager)           closes PG_FD (deferred while locked)
 //    void       _os_close_fd(pager, fd)     close another fd of the same file
@@ -63,28 +63,20 @@ FN _sqlt_get
     cbz x0, 9f
     mov x9, #-1
     str x9, [x0, #SQT_TX_SP]
-    str x0, [x19, #TC_SQL]
-    LA x9, _sqlt_exit_hook          // freed when the thread exits
-    STG x9, _tc_exit_hook, x10
+    str x0, [x19, #TC_SQL]          // freed at thread exit (_sqlt_exit_hook, hooks registry)
 9:  ldr x19, [sp, #16]
     ldp x29, x30, [sp], #32
     ret
 
-// void _sqlt_exit_hook(ctx) — the thread runtime calls it on an exiting
-// worker (ENGINE.md "Threads")
+// void _sqlt_exit_hook(ctx) — HOOK_THREAD_EXIT (order 20, Sqlite/registry.s):
+// frees an exiting worker's SQL block (ENGINE.md "Threads"); the database
+// layer's hook (order 10) has closed its connection first
 FN _sqlt_exit_hook
     cbz x0, 9f
     ldr x9, [x0, #TC_SQL]
     cbz x9, 9f
-    stp x29, x30, [sp, #-32]!
-    mov x29, sp
-    stp x0, x9, [sp, #16]
-    ldr x0, [x9, #SQT_CONN]         // D5: the thread's database connection
-    bl _db_thread_exit
-    ldp x0, x9, [sp, #16]
     str xzr, [x0, #TC_SQL]
     mov x0, x9
-    ldp x29, x30, [sp], #32
     b _heap_free
 9:  ret
 

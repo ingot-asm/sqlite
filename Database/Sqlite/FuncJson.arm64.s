@@ -26,7 +26,7 @@
 //  function gets plain V_STR arguments (the engine strips the subtype).
 // ============================================================================
 .include "ingot.inc"
-.include "mem.inc"
+.include "core/mem.inc"
 .include "sqlite.inc"
 
 // a 64-bit constant in four moves

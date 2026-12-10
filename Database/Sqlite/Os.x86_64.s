@@ -6,7 +6,7 @@
 #  sql.inc (SQT_*).
 #
 #    block      _sqlt_get()                 this thread's SQL block (0 = no memory)
-#    void       _sqlt_exit_hook(ctx)        _tc_exit_hook: frees ctx's block
+#    void       _sqlt_exit_hook(ctx)        HOOK_THREAD_EXIT: frees ctx's block
 #    err        _os_attach(pager)           PG_FD's inode entry → PG_INODE
 #    void       _os_detach(pager)           closes PG_FD (deferred while locked)
 #    void       _os_close_fd(pager, fd)     close another fd of the same file
@@ -64,28 +64,19 @@ FN _sqlt_get
     test rax, rax
     jz 9f
     mov qword ptr [rax + SQT_TX_SP], -1
-    mov qword ptr fs:[TC_SQL], rax
-    LA rcx, _sqlt_exit_hook         # freed when the thread exits
-    STG rcx, _tc_exit_hook
+    mov qword ptr fs:[TC_SQL], rax  # freed at thread exit (_sqlt_exit_hook, hooks registry)
 9:  add rsp, 8
     ret
 
-# void _sqlt_exit_hook(ctx) — the thread runtime calls it on an exiting
-# worker (ENGINE.md "Threads")
+# void _sqlt_exit_hook(ctx) — HOOK_THREAD_EXIT (order 20, Sqlite/registry.s):
+# frees an exiting worker's SQL block (ENGINE.md "Threads"); the database
+# layer's hook (order 10) has closed its connection first
 FN _sqlt_exit_hook
     test rdi, rdi
     jz 9f
     mov rax, qword ptr [rdi + TC_SQL]
     test rax, rax
     jz 9f
-    push rdi                        # ctx
-    push rax                        # the SQL block
-    sub rsp, 8                      # (aligned for the call)
-    mov rdi, qword ptr [rax + SQT_CONN]  # D5: the thread's database connection
-    call _db_thread_exit
-    add rsp, 8
-    pop rax
-    pop rdi
     mov qword ptr [rdi + TC_SQL], 0
     mov rdi, rax
     jmp _heap_free

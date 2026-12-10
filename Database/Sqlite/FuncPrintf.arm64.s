@@ -18,7 +18,7 @@
 //              -1 a prefix is, 0 none
 // ============================================================================
 .include "ingot.inc"
-.include "mem.inc"
+.include "core/mem.inc"
 .include "sqlite.inc"
 .include "sql.inc"
 .include "sqlthread.inc"

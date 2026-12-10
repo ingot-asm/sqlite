@@ -805,7 +805,7 @@
 // One block per thread, reached through the thread context's TC_SQL slot
 // (thread.inc): allocated from the heap by _sqlt_get (Os.<arch>.s) at the
 // first engine entry point the thread calls (_sql_prepare, _sql_step,
-// _sql_cli, the test hooks) and freed by _tc_exit_hook when the thread
+// _sql_cli, the test hooks) and freed by _sqlt_exit_hook (HOOK_THREAD_EXIT) when the thread
 // exits. Engine code reaches the fields with the SQLT / LDQ / STQ / LAQ
 // macros (framework/include/arch/<arch>/sqlthread.inc). Every field was a
 // global before phase T; the old symbol is in the comment.

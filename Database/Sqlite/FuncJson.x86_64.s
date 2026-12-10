@@ -35,7 +35,7 @@
 #  merge patch) recurse up to JSON_MAX_DEPTH (1000) levels: frames are small.
 # ============================================================================
 .include "ingot.inc"
-.include "mem.inc"
+.include "core/mem.inc"
 .include "sqlite.inc"
 
 # the arm64 x24..x28 (ENTER 40 locals, rbp-relative so that rsp may move)

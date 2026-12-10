@@ -385,8 +385,9 @@ mt_worker:
 8:  ldr x0, [x21]
     bl _sql_close
 9:  bl _arena_reset
-    mov x0, x19                     // what the pool's exit path does
-    bl _sqlt_exit_hook
+    mov x1, x19                     // what the pool's exit path does
+    mov x0, #HOOK_THREAD_EXIT
+    bl _hooks_run
     bl _arena_release
     LEAVE
 

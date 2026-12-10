@@ -40,7 +40,7 @@
 # ============================================================================
 .include "ingot.inc"
 .include "sqlite.inc"
-.include "mem.inc"
+.include "core/mem.inc"
 .include "sql.inc"
 .include "sqlthread.inc"
 

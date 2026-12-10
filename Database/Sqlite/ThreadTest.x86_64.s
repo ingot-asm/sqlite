@@ -411,8 +411,9 @@ mt_worker:
 8:  mov rdi, qword ptr [r13]
     call _sql_close
 9:  call _arena_reset
-    mov rdi, rbx                    # what the pool's exit path does
-    call _sqlt_exit_hook
+    mov rsi, rbx                    # what the pool's exit path does
+    mov edi, HOOK_THREAD_EXIT
+    call _hooks_run
     call _arena_release
     LEAVE
 

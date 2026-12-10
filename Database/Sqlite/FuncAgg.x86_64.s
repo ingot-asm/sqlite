@@ -11,7 +11,7 @@
 #  copied into the arena (argument bytes may live in the page cache).
 # ============================================================================
 .include "ingot.inc"
-.include "mem.inc"
+.include "core/mem.inc"
 .include "sqlite.inc"
 
 # SumCtx
